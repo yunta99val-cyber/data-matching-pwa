@@ -4,13 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="部番照合" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="theme-color" content="#0284c7" />
   <title>部番照合リーダー</title>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- ZXing Library (iPhone Safari向け 1次元バーコード読取フォールバック) -->
+  <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
 
   <!-- Google Fonts: Inter & Noto Sans JP -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -19,13 +22,13 @@
 
   <style>
     :root {
-      color-scheme: dark;
+      color-scheme: light;
     }
     html, body {
       height: 100%;
       margin: 0;
       padding: 0;
-      background-color: #0f172a;
+      background-color: #f8fafc;
       font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
       overscroll-behavior: none;
       -webkit-tap-highlight-color: transparent;
@@ -38,7 +41,7 @@
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      background-color: #0f172a;
+      background-color: #f8fafc;
     }
     .keypad-btn {
       transition: transform 0.08s ease, background-color 0.08s ease, box-shadow 0.08s ease;
@@ -46,95 +49,116 @@
     }
     .keypad-btn:active {
       transform: scale(0.95);
-      filter: brightness(1.15);
     }
     /* スキャンラインアニメーション */
     @keyframes scanLine {
-      0% { top: 15%; opacity: 0.2; }
-      50% { top: 82%; opacity: 0.95; }
-      100% { top: 15%; opacity: 0.2; }
+      0% { top: 18%; opacity: 0.25; }
+      50% { top: 80%; opacity: 0.95; }
+      100% { top: 18%; opacity: 0.25; }
     }
     .scan-line {
       position: absolute;
       left: 8%;
       right: 8%;
       height: 2px;
-      background: linear-gradient(90deg, transparent, #22d3ee, #38bdf8, #22d3ee, transparent);
+      background: linear-gradient(90deg, transparent, #22d3ee, #0284c7, #22d3ee, transparent);
       box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
-      animation: scanLine 2.2s ease-in-out infinite;
+      animation: scanLine 2.1s ease-in-out infinite;
+    }
+    /* 一致時のフラッシュ演出 */
+    @keyframes matchFlash {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); background-color: #d1fae5; }
+      100% { box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); background-color: #ecfdf5; }
+    }
+    .flash-match {
+      animation: matchFlash 0.45s ease-out;
     }
   </style>
 </head>
-<body class="text-slate-100">
-  <div class="app-shell">
+<body class="text-slate-900">
+  <div class="app-shell shadow-xl">
     <!-- ヘッダーバー -->
-    <header class="flex items-center justify-between px-3 py-2 bg-slate-900 border-b border-slate-700/80 shrink-0" style="padding-top: max(0.5rem, env(safe-area-inset-top));">
+    <header class="flex items-center justify-between px-3 py-2 bg-sky-700 text-white border-b border-sky-800 shrink-0" style="padding-top: max(0.5rem, env(safe-area-inset-top));">
       <div class="flex items-center gap-2 min-w-0">
-        <div class="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center shrink-0">
+        <div class="w-7 h-7 rounded-lg bg-white/15 border border-white/30 flex items-center justify-center shrink-0">
           <!-- バーコードアイコン -->
-          <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <svg class="w-4 h-4 text-cyan-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12" stroke-linecap="round"/>
           </svg>
         </div>
-        <h1 class="text-sm font-bold tracking-wide text-slate-100 truncate">部番照合リーダー</h1>
-        <span id="dbCountBadge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-800 text-cyan-300 border border-slate-700 shrink-0">0件</span>
+        <h1 class="text-sm font-extrabold tracking-wide text-white truncate">部番照合リーダー</h1>
+        <span id="dbCountBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white/20 text-white border border-white/30 shrink-0">0件</span>
       </div>
 
-      <!-- 設定 / 戻りボタン -->
-      <button id="toggleViewBtn" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/80 text-slate-100 text-xs font-semibold transition shrink-0" aria-label="設定画面を開く">
-        <svg id="gearIcon" class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <!-- 設定/CSV 切替ボタン -->
+      <button id="toggleViewBtn" type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 active:bg-white/30 border border-white/30 text-white text-xs font-bold transition shrink-0 touch-manipulation" aria-label="設定とCSV管理画面を開く">
+        <svg id="gearIcon" class="w-4 h-4 text-cyan-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
-        <span id="toggleViewLabel">CSV管理</span>
+        <span id="toggleViewLabel">設定/CSV</span>
       </button>
     </header>
 
     <!-- トースト通知 -->
-    <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg border transition-all duration-200 pointer-events-none opacity-0 -translate-y-2 bg-slate-800 text-slate-100 border-slate-600 max-w-[90vw] text-center"></div>
+    <div id="toast" class="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg border transition-all duration-200 pointer-events-none opacity-0 -translate-y-2 bg-slate-900 text-white border-slate-700 max-w-[90vw] text-center"></div>
 
     <!-- ==========================================
          メイン画面（スキャン画面）
     =========================================== -->
-    <main id="scannerView" class="flex-1 flex flex-col px-2.5 pt-2 pb-2 gap-1.5 overflow-hidden" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));">
+    <main id="scannerView" class="flex-1 flex flex-col px-2.5 pt-2 pb-2 gap-1.5 overflow-hidden bg-slate-50" style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom));">
 
-      <!-- 1. バーコードリーダー窓 -->
-      <section class="relative rounded-2xl bg-slate-950 border border-slate-700 overflow-hidden shrink-0" style="height: 17dvh; min-height: 112px;">
-        <video id="cameraVideo" class="w-full h-full object-cover hidden" playsinline muted autoplay></video>
+      <!-- 1. バーコードリーダー窓（1次元バーコード向けの横長コンパクト設計） -->
+      <section class="shrink-0 flex flex-col gap-1">
+        <div class="relative rounded-2xl bg-slate-900 border-2 border-sky-700/80 overflow-hidden shadow-sm" style="height: 15.5dvh; min-height: 106px;">
+          <video id="cameraVideo" class="w-full h-full object-cover hidden" playsinline muted autoplay></video>
 
-        <!-- カメラ停止時の案内 -->
-        <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-900 to-slate-950">
-          <div class="text-xs font-bold text-slate-300 tracking-wide mb-1">バーコードリーダー</div>
-          <p id="cameraStatusText" class="text-[11px] text-slate-400 leading-tight mb-2">
-            カメラを開始すると自動で連続スキャンします
-          </p>
-        </div>
+          <!-- カメラ停止時の案内 -->
+          <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-2 text-center bg-gradient-to-b from-slate-800 to-slate-900">
+            <div class="text-xs font-bold text-cyan-200 tracking-wide mb-0.5">バーコードリーダー</div>
+            <p id="cameraStatusText" class="text-[11px] text-slate-300 leading-tight mb-5">
+              カメラを開始すると1次元バーコードを連続スキャンします
+            </p>
+          </div>
 
-        <!-- スキャン枠オーバーレイ -->
-        <div id="scanOverlay" class="absolute inset-0 pointer-events-none hidden">
-          <div class="absolute inset-x-6 inset-y-4 border-2 border-cyan-400/70 rounded-xl"></div>
-          <div class="scan-line"></div>
-          <div class="absolute top-1.5 left-2 px-2 py-0.5 rounded-full bg-slate-950/75 text-[10px] font-bold text-cyan-300 border border-cyan-500/40">
-            スキャン中...
+          <!-- スキャン枠オーバーレイ（横長） -->
+          <div id="scanOverlay" class="absolute inset-0 pointer-events-none hidden">
+            <div class="absolute inset-x-5 inset-y-3 border-2 border-cyan-400/80 rounded-xl shadow-[0_0_0_9999px_rgba(15,23,42,0.28)]"></div>
+            <div class="scan-line"></div>
+            <div id="engineBadge" class="absolute top-1.5 left-2 px-2 py-0.5 rounded-full bg-slate-950/80 text-[10px] font-bold text-cyan-300 border border-cyan-400/40">
+              スキャン中...
+            </div>
+          </div>
+
+          <!-- カメラ操作ボタン -->
+          <div class="absolute bottom-1.5 inset-x-2 flex items-center justify-center gap-2 z-10">
+            <button id="cameraToggleBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:bg-cyan-600 text-slate-950 text-xs font-extrabold shadow-md transition touch-manipulation">
+              カメラ開始
+            </button>
+            <button id="testScanBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-white/90 hover:bg-white text-slate-800 border border-slate-300 text-[11px] font-bold shadow-md transition touch-manipulation">
+              テスト読込
+            </button>
           </div>
         </div>
 
-        <!-- カメラ操作ボタン（右上/下部にコンパクト配置） -->
-        <div class="absolute bottom-2 inset-x-2 flex items-center justify-center gap-2 z-10">
-          <button id="cameraToggleBtn" type="button" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:bg-cyan-600 text-slate-950 text-xs font-bold shadow-md transition">
-            カメラ開始
-          </button>
-          <button id="testScanBtn" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[11px] font-semibold shadow-md transition">
-            テスト読込
-          </button>
+        <!-- 読取形式・生データ確認バー -->
+        <div class="flex items-center justify-between px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-[10px] text-slate-600 shadow-sm">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-bold text-sky-700 shrink-0">形式:</span>
+            <span id="detectedFormatText" class="font-bold text-slate-800 truncate">未読取</span>
+          </div>
+          <div class="flex items-center gap-1.5 min-w-0 max-w-[62%]">
+            <span class="font-bold text-sky-700 shrink-0">読取値:</span>
+            <span id="detectedRawText" class="font-mono text-slate-700 truncate">-</span>
+          </div>
         </div>
       </section>
 
       <!-- 2. 下6ケタ入力 / 部番表示欄 -->
-      <section id="inputDisplayBox" class="rounded-2xl bg-slate-50 text-slate-900 px-3 py-1.5 border-2 border-slate-300 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors">
+      <section id="inputDisplayBox" class="rounded-2xl bg-white text-slate-900 px-3 py-1.5 border-2 border-sky-200 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors">
         <div class="flex items-center justify-between">
-          <span id="inputLabel" class="text-[10px] font-bold tracking-wider text-slate-500">下6ケタ入力</span>
-          <span id="matchBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">待機中</span>
+          <span id="inputLabel" class="text-[10px] font-bold tracking-wider text-sky-800">下6ケタ入力 / 部番</span>
+          <span id="matchBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">待機中</span>
         </div>
         <div id="inputValueText" class="text-xl font-extrabold tracking-widest text-slate-900 leading-tight truncate mt-0.5">
           <span class="text-slate-400 font-semibold text-sm tracking-normal">下6ケタを入力 / スキャン</span>
@@ -142,68 +166,68 @@
       </section>
 
       <!-- 3. 対応情報表示カード（手書きレイアウト準拠） -->
-      <section class="rounded-2xl bg-slate-50 text-slate-900 border border-slate-300 shadow-sm overflow-hidden shrink-0">
+      <section class="rounded-2xl bg-white text-slate-900 border border-slate-300 shadow-sm overflow-hidden shrink-0">
         <!-- Row 1: 納場 (E) | ロケ (H) -->
         <div class="grid grid-cols-2 border-b border-slate-200">
           <div class="px-2.5 py-1.5 border-r border-slate-200 min-w-0">
-            <div class="text-[10px] font-bold text-slate-500">納場</div>
+            <div class="text-[10px] font-bold text-sky-700">納場</div>
             <div id="fieldNouba" class="text-base font-extrabold text-slate-900 truncate leading-snug">-</div>
           </div>
           <div class="px-2.5 py-1.5 min-w-0">
-            <div class="text-[10px] font-bold text-slate-500">ロケ</div>
+            <div class="text-[10px] font-bold text-sky-700">ロケ</div>
             <div id="fieldLocation" class="text-base font-extrabold text-slate-900 truncate leading-snug">-</div>
           </div>
         </div>
 
         <!-- Row 2: 名称 (D) -->
         <div class="px-2.5 py-1.5 border-b border-slate-200 min-w-0">
-          <div class="text-[10px] font-bold text-slate-500">名称</div>
+          <div class="text-[10px] font-bold text-sky-700">名称</div>
           <div id="fieldName" class="text-sm font-bold text-slate-900 truncate leading-snug">-</div>
         </div>
 
         <!-- Row 3: 企業名 (G) -->
         <div class="px-2.5 py-1.5 border-b border-slate-200 min-w-0">
-          <div class="text-[10px] font-bold text-slate-500">企業名</div>
+          <div class="text-[10px] font-bold text-sky-700">企業名</div>
           <div id="fieldCompany" class="text-sm font-bold text-slate-900 truncate leading-snug">-</div>
         </div>
 
         <!-- Row 4: 内示 (I) | 内示 (J) | 内示 (K) -->
-        <div class="grid grid-cols-3 bg-slate-100/80">
+        <div class="grid grid-cols-3 bg-sky-50/70">
           <div class="px-2 py-1.5 border-r border-slate-200 text-center min-w-0">
-            <div class="text-[10px] font-bold text-slate-500">内示 (I)</div>
-            <div id="fieldNaijiI" class="text-sm font-extrabold text-cyan-800 truncate">-</div>
+            <div class="text-[10px] font-bold text-sky-800">内示(I)</div>
+            <div id="fieldNaijiI" class="text-sm font-extrabold text-slate-900 truncate">-</div>
           </div>
           <div class="px-2 py-1.5 border-r border-slate-200 text-center min-w-0">
-            <div class="text-[10px] font-bold text-slate-500">内示 (J)</div>
-            <div id="fieldNaijiJ" class="text-sm font-extrabold text-cyan-800 truncate">-</div>
+            <div class="text-[10px] font-bold text-sky-800">内示(J)</div>
+            <div id="fieldNaijiJ" class="text-sm font-extrabold text-slate-900 truncate">-</div>
           </div>
           <div class="px-2 py-1.5 text-center min-w-0">
-            <div class="text-[10px] font-bold text-slate-500">内示 (K)</div>
-            <div id="fieldNaijiK" class="text-sm font-extrabold text-cyan-800 truncate">-</div>
+            <div class="text-[10px] font-bold text-sky-800">内示(K)</div>
+            <div id="fieldNaijiK" class="text-sm font-extrabold text-slate-900 truncate">-</div>
           </div>
         </div>
       </section>
 
       <!-- 4. カスタム3列テンキー -->
-      <section class="flex-1 grid grid-cols-3 grid-rows-5 gap-1.5 min-h-[210px]" aria-label="入力キーパッド">
+      <section class="flex-1 grid grid-cols-3 grid-rows-5 gap-1.5 min-h-[205px]" aria-label="入力キーパッド">
         <!-- Row 1 -->
-        <button type="button" data-key="7" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">7</button>
-        <button type="button" data-key="8" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">8</button>
-        <button type="button" data-key="9" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">9</button>
+        <button type="button" data-key="7" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">7</button>
+        <button type="button" data-key="8" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">8</button>
+        <button type="button" data-key="9" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">9</button>
 
         <!-- Row 2 -->
-        <button type="button" data-key="4" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">4</button>
-        <button type="button" data-key="5" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">5</button>
-        <button type="button" data-key="6" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">6</button>
+        <button type="button" data-key="4" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">4</button>
+        <button type="button" data-key="5" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">5</button>
+        <button type="button" data-key="6" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">6</button>
 
         <!-- Row 3 -->
-        <button type="button" data-key="1" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">1</button>
-        <button type="button" data-key="2" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">2</button>
-        <button type="button" data-key="3" class="keypad-btn rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">3</button>
+        <button type="button" data-key="1" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">1</button>
+        <button type="button" data-key="2" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">2</button>
+        <button type="button" data-key="3" class="keypad-btn rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">3</button>
 
         <!-- Row 4: 0 (横2マス) | 一文字消し -->
-        <button type="button" data-key="0" class="keypad-btn col-span-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-2xl font-bold shadow">0</button>
-        <button type="button" data-action="backspace" class="keypad-btn rounded-xl bg-amber-600/25 border border-amber-500/50 text-amber-300 text-lg font-bold shadow flex items-center justify-center" aria-label="一文字消す">
+        <button type="button" data-key="0" class="keypad-btn col-span-2 rounded-xl bg-white hover:bg-sky-50 border border-slate-300 text-slate-900 text-2xl font-extrabold shadow-sm">0</button>
+        <button type="button" data-action="backspace" class="keypad-btn rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-lg font-bold shadow-sm flex items-center justify-center" aria-label="一文字消す">
           <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"></path>
             <line x1="18" y1="9" x2="12" y2="15"></line>
@@ -212,121 +236,132 @@
         </button>
 
         <!-- Row 5: V | X | 全消去 -->
-        <button type="button" data-key="V" class="keypad-btn rounded-xl bg-cyan-600/25 border border-cyan-500/50 text-cyan-300 text-2xl font-extrabold shadow">V</button>
-        <button type="button" data-key="X" class="keypad-btn rounded-xl bg-cyan-600/25 border border-cyan-500/50 text-cyan-300 text-2xl font-extrabold shadow">X</button>
-        <button type="button" data-action="clear" class="keypad-btn rounded-xl bg-rose-600/25 border border-rose-500/50 text-rose-300 text-sm font-extrabold shadow flex flex-col items-center justify-center leading-tight" aria-label="全消去">
-          <span class="text-base">AC</span>
-          <span class="text-[9px] font-bold">全消去</span>
+        <button type="button" data-key="V" class="keypad-btn rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 text-2xl font-extrabold shadow-sm">V</button>
+        <button type="button" data-key="X" class="keypad-btn rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-300 text-sky-900 text-2xl font-extrabold shadow-sm">X</button>
+        <button type="button" data-action="clear" class="keypad-btn rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 text-sm font-extrabold shadow-sm flex flex-col items-center justify-center leading-tight" aria-label="全消去">
+          <span class="text-sm font-extrabold">全消去</span>
         </button>
       </section>
     </main>
 
     <!-- ==========================================
-         設定画面（CSV管理画面）
+         設定画面（CSV管理タブ）
     =========================================== -->
-    <main id="settingsView" class="flex-1 flex flex-col px-3 pt-3 pb-4 gap-3 overflow-y-auto hidden" style="padding-bottom: max(1rem, env(safe-area-inset-bottom));">
+    <main id="settingsView" class="flex-1 flex flex-col px-3 pt-3 pb-4 gap-3 overflow-y-auto bg-slate-50 hidden" style="padding-bottom: max(1rem, env(safe-area-inset-bottom));">
 
       <!-- CSV読み込みカード -->
-      <section class="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 shadow">
-        <h2 class="text-sm font-bold text-cyan-300 mb-1">CSVデータシート取り込み</h2>
-        <p class="text-xs text-slate-300 leading-relaxed mb-3">
-          iPhoneのNumbersから書き出した <strong>.csv</strong> ファイルを選択してください。UTF-8 / Shift-JISを自動判別するため、日本語も文字化けせず端末内（IndexedDB）にオフライン保存されます。
+      <section class="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-sm font-extrabold text-sky-800 mb-1">CSVデータシート取り込み</h2>
+        <p class="text-xs text-slate-600 leading-relaxed mb-3">
+          iPhoneのNumbersから書き出した <strong>.csv</strong> を選択してください。UTF-8 / Shift-JIS を自動判別して文字化けを防ぎ、端末内（IndexedDB）にオフライン保存します。
         </p>
 
-        <label class="flex flex-col items-center justify-center w-full py-5 px-4 rounded-xl border-2 border-dashed border-cyan-500/50 bg-slate-900/70 hover:bg-slate-900 active:bg-slate-800 cursor-pointer transition">
-          <svg class="w-8 h-8 text-cyan-400 mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <label class="flex flex-col items-center justify-center w-full py-5 px-4 rounded-xl border-2 border-dashed border-sky-400 bg-sky-50/60 hover:bg-sky-50 active:bg-sky-100 cursor-pointer transition touch-manipulation">
+          <svg class="w-8 h-8 text-sky-600 mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
             <polyline points="17 8 12 3 7 8"></polyline>
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
-          <span class="text-sm font-bold text-slate-100">CSVファイルを選択して読み込む</span>
-          <span class="text-[11px] text-slate-400 mt-0.5">1行目: 見出し / 2行目以降: データ</span>
+          <span class="text-sm font-bold text-sky-900">CSVファイルを選択して読み込む</span>
+          <span class="text-[11px] text-slate-500 mt-0.5">1行目: 見出し / 2行目以降: データ</span>
           <input id="csvFileInput" type="file" accept=".csv,text/csv" class="hidden" />
         </label>
 
-        <div id="importResultMsg" class="mt-2.5 text-xs text-slate-300 hidden"></div>
+        <div id="importResultMsg" class="mt-2.5 text-xs font-bold hidden"></div>
       </section>
 
       <!-- 現在のデータ状況 -->
-      <section class="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 shadow">
-        <h2 class="text-sm font-bold text-slate-100 mb-2.5">保存データ状況</h2>
-        <div class="grid grid-cols-2 gap-2.5 mb-3">
-          <div class="rounded-xl bg-slate-900/80 border border-slate-700 p-2.5">
-            <div class="text-[10px] font-bold text-slate-400">登録件数</div>
-            <div id="summaryCount" class="text-xl font-extrabold text-cyan-300 mt-0.5">0 件</div>
-          </div>
-          <div class="rounded-xl bg-slate-900/80 border border-slate-700 p-2.5">
-            <div class="text-[10px] font-bold text-slate-400">文字コード</div>
-            <div id="summaryEncoding" class="text-sm font-bold text-slate-200 mt-1.5">サンプル</div>
-          </div>
+      <section class="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-sm font-extrabold text-slate-800">保存データ状況</h2>
+          <span id="summaryEncodingBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200">サンプル</span>
         </div>
-        <div class="rounded-xl bg-slate-900/80 border border-slate-700 p-2.5 mb-3">
-          <div class="text-[10px] font-bold text-slate-400">最終更新日時</div>
-          <div id="summaryUpdated" class="text-xs font-semibold text-slate-200 mt-0.5">-</div>
+        <div class="grid grid-cols-2 gap-2.5 mb-3">
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div class="text-[10px] font-bold text-slate-500">登録件数</div>
+            <div id="summaryCount" class="text-xl font-extrabold text-sky-700 mt-0.5">0 件</div>
+          </div>
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div class="text-[10px] font-bold text-slate-500">最終更新日時</div>
+            <div id="summaryUpdated" class="text-xs font-bold text-slate-700 mt-1.5 leading-snug">-</div>
+          </div>
         </div>
 
         <div class="flex gap-2">
-          <button id="restoreSampleBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-bold transition">
-            サンプルデータに戻す
+          <button id="restoreSampleBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold transition touch-manipulation">
+            サンプルに戻す
           </button>
-          <button id="clearDataBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-300 text-xs font-bold transition">
+          <button id="clearDataBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-700 text-xs font-bold transition touch-manipulation">
             データを全削除
           </button>
         </div>
       </section>
 
-      <!-- 読み込む列の対応表 -->
-      <section class="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 shadow">
-        <h2 class="text-sm font-bold text-slate-100 mb-2">参照するCSV列のルール</h2>
-        <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-300">
-          <div><span class="font-bold text-cyan-300">B列:</span> 下6ケタ (0-9, V, X)</div>
-          <div><span class="font-bold text-cyan-300">C列:</span> 部番 (完全一致)</div>
-          <div><span class="font-bold text-cyan-300">D列:</span> 名称</div>
-          <div><span class="font-bold text-cyan-300">E列:</span> 納場</div>
-          <div><span class="font-bold text-slate-500">F列:</span> 無視（非表示）</div>
-          <div><span class="font-bold text-cyan-300">G列:</span> 企業名（社名）</div>
-          <div><span class="font-bold text-cyan-300">H列:</span> ロケ（日本語対応）</div>
-          <div><span class="font-bold text-cyan-300">I〜K列:</span> 内示 (I)(J)(K)</div>
+      <!-- 先頭5行プレビュー -->
+      <section class="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm">
+        <h2 class="text-sm font-extrabold text-slate-800 mb-2">登録データ プレビュー（先頭5行）</h2>
+        <div class="overflow-x-auto -mx-1 px-1">
+          <table class="w-full text-left border-collapse text-[10px]">
+            <thead>
+              <tr class="bg-sky-50 text-sky-900 border-b border-slate-200">
+                <th class="py-1.5 px-1.5 font-bold whitespace-nowrap">B:6桁</th>
+                <th class="py-1.5 px-1.5 font-bold whitespace-nowrap">C:部番</th>
+                <th class="py-1.5 px-1.5 font-bold whitespace-nowrap">D:名称</th>
+                <th class="py-1.5 px-1.5 font-bold whitespace-nowrap">E:納場</th>
+                <th class="py-1.5 px-1.5 font-bold whitespace-nowrap">H:ロケ</th>
+              </tr>
+            </thead>
+            <tbody id="previewTableBody" class="divide-y divide-slate-100 text-slate-700">
+              <tr><td colspan="5" class="py-3 text-center text-slate-400">データがありません</td></tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
-      <!-- GitHub Pages + PWA ガイド -->
-      <section class="rounded-2xl bg-slate-800/60 border border-slate-700/80 p-3.5">
-        <h2 class="text-xs font-bold text-slate-200 mb-1">GitHub Pages・ホーム画面追加について</h2>
-        <p class="text-[11px] text-slate-400 leading-relaxed">
-          GitHub Pagesで公開後、iPhoneのSafariで開き「共有ボタン → ホーム画面に追加」を行うとアプリ感覚で使えます。CSVデータは端末内のIndexedDBに保存されるため、オフライン環境でも照合可能です。
-        </p>
+      <!-- 読み込む列の対応表 -->
+      <section class="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-sm">
+        <h2 class="text-xs font-extrabold text-slate-800 mb-1.5">参照するCSV列のルール</h2>
+        <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600">
+          <div><span class="font-bold text-sky-700">B列:</span> 下6桁 (0-9, V, X)</div>
+          <div><span class="font-bold text-sky-700">C列:</span> 部番 (完全一致)</div>
+          <div><span class="font-bold text-sky-700">D列:</span> 名称</div>
+          <div><span class="font-bold text-sky-700">E列:</span> 納場</div>
+          <div><span class="font-bold text-slate-400">F列:</span> 無視（非表示）</div>
+          <div><span class="font-bold text-sky-700">G列:</span> 企業名</div>
+          <div><span class="font-bold text-sky-700">H列:</span> ロケ（日本語対応）</div>
+          <div><span class="font-bold text-sky-700">I〜K列:</span> 内示(I)(J)(K)</div>
+        </div>
       </section>
     </main>
   </div>
 
-  <!-- テスト読込用モーダル（alert/prompt不使用） -->
-  <div id="testModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 hidden">
-    <div class="w-full max-w-sm rounded-2xl bg-slate-800 border border-slate-600 p-4 shadow-2xl">
-      <h3 class="text-sm font-bold text-slate-100 mb-1">バーコード読み取りテスト</h3>
-      <p class="text-[11px] text-slate-400 mb-3">
-        カメラが使えない環境でも、C列（部番）を入力して照合テストができます。スペースは無視して完全一致照合されます。
+  <!-- テスト読込用モーダル -->
+  <div id="testModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-4 shadow-2xl">
+      <h3 class="text-sm font-extrabold text-slate-900 mb-1">バーコード読み取りテスト</h3>
+      <p class="text-[11px] text-slate-600 mb-3">
+        C列（部番）を入力して照合テストができます。スペースは無視して完全一致照合されます。
       </p>
-      <input id="testBarcodeInput" type="text" placeholder="例: AB123 123456" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-600 text-slate-100 text-sm font-semibold focus:outline-none focus:border-cyan-400 mb-3" />
+      <input id="testBarcodeInput" type="text" placeholder="例: AB12 123456" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 text-sm font-semibold focus:outline-none focus:border-sky-500 mb-3" />
       <div class="flex flex-wrap gap-1.5 mb-3">
-        <button type="button" data-sample="ABC12 123456" class="sample-chip px-2 py-1 rounded-lg bg-slate-700 text-[11px] text-cyan-300 font-semibold">ABC12 123456</button>
-        <button type="button" data-sample="XY-98 12V34X" class="sample-chip px-2 py-1 rounded-lg bg-slate-700 text-[11px] text-cyan-300 font-semibold">XY-98 12V34X</button>
-        <button type="button" data-sample="PN900 456789" class="sample-chip px-2 py-1 rounded-lg bg-slate-700 text-[11px] text-cyan-300 font-semibold">PN900 456789</button>
+        <button type="button" data-sample="AB12123456" class="sample-chip px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-800 font-bold">AB12123456</button>
+        <button type="button" data-sample="XY99 12V34X" class="sample-chip px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-800 font-bold">XY99 12V34X</button>
+        <button type="button" data-sample="PN900456789" class="sample-chip px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-sky-800 font-bold">PN900456789</button>
       </div>
       <div class="flex gap-2">
-        <button id="testCancelBtn" type="button" class="flex-1 py-2 rounded-xl bg-slate-700 text-slate-200 text-xs font-bold">閉じる</button>
-        <button id="testApplyBtn" type="button" class="flex-1 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold">照合する</button>
+        <button id="testCancelBtn" type="button" class="flex-1 py-2 rounded-xl bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold">閉じる</button>
+        <button id="testApplyBtn" type="button" class="flex-1 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold">照合する</button>
       </div>
     </div>
   </div>
 
-  <!-- 削除確認モーダル（confirm不使用） -->
-  <div id="confirmModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 hidden">
-    <div class="w-full max-w-xs rounded-2xl bg-slate-800 border border-slate-600 p-4 shadow-2xl">
-      <h3 class="text-sm font-bold text-slate-100 mb-1.5">データ全削除の確認</h3>
-      <p class="text-xs text-slate-300 mb-4">端末に保存されたCSVデータをすべて削除します。よろしいですか？</p>
+  <!-- 削除確認モーダル -->
+  <div id="confirmModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-xs rounded-2xl bg-white border border-slate-200 p-4 shadow-2xl">
+      <h3 class="text-sm font-extrabold text-slate-900 mb-1.5">データ全削除の確認</h3>
+      <p class="text-xs text-slate-600 mb-4">端末に保存されたCSVデータをすべて削除します。よろしいですか？</p>
       <div class="flex gap-2">
-        <button id="confirmCancelBtn" type="button" class="flex-1 py-2 rounded-xl bg-slate-700 text-slate-200 text-xs font-bold">キャンセル</button>
+        <button id="confirmCancelBtn" type="button" class="flex-1 py-2 rounded-xl bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold">キャンセル</button>
         <button id="confirmOkBtn" type="button" class="flex-1 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">削除する</button>
       </div>
     </div>
@@ -349,7 +384,7 @@
       const SAMPLE_ROWS = [
         {
           bKey: '123456',
-          cPart: 'ABC12 123456',
+          cPart: 'AB12123456',
           name: 'ブラケット A-ASSY',
           nouba: 'A01',
           company: '株式会社サンプル工業',
@@ -360,7 +395,7 @@
         },
         {
           bKey: '12V34X',
-          cPart: 'XY-98 12V34X',
+          cPart: 'XY9912V34X',
           name: 'センサーカバー',
           nouba: 'B12',
           company: 'テスト精機株式会社',
@@ -371,7 +406,7 @@
         },
         {
           bKey: '456789',
-          cPart: 'PN900 456789',
+          cPart: 'PN900456789',
           name: 'ワイヤーハーネス Main',
           nouba: 'C05',
           company: '第一電装',
@@ -382,7 +417,7 @@
         },
         {
           bKey: '9988V1',
-          cPart: 'Z77 9988V1',
+          cPart: 'Z779988V1',
           name: 'ガスケットリング',
           nouba: 'A03',
           company: '関東シール工業',
@@ -394,18 +429,22 @@
       ];
 
       // アプリ状態
-      let partsByB = new Map(); // 正規化B列 -> レコード
-      let partsByC = new Map(); // 正規化C列 -> レコード
+      let allRows = [];
+      let partsByB = new Map();
+      let partsByC = new Map();
       let currentInput = '';
       let isSettingsOpen = false;
       let lastMeta = { count: 0, updatedAt: '-', encoding: 'サンプル' };
 
-      // カメラ状態
+      // カメラ・スキャナー状態
+      let isCameraActive = false;
       let mediaStream = null;
       let scanIntervalId = null;
       let barcodeDetector = null;
+      let zxingReader = null;
       let lastScannedCode = '';
       let lastScannedTime = 0;
+      let audioCtx = null;
 
       // ==========================================
       // 2. DOM要素
@@ -421,8 +460,12 @@
       const cameraPlaceholder = document.getElementById('cameraPlaceholder');
       const cameraStatusText = document.getElementById('cameraStatusText');
       const scanOverlay = document.getElementById('scanOverlay');
+      const engineBadge = document.getElementById('engineBadge');
       const cameraToggleBtn = document.getElementById('cameraToggleBtn');
       const testScanBtn = document.getElementById('testScanBtn');
+
+      const detectedFormatText = document.getElementById('detectedFormatText');
+      const detectedRawText = document.getElementById('detectedRawText');
 
       const inputDisplayBox = document.getElementById('inputDisplayBox');
       const inputLabel = document.getElementById('inputLabel');
@@ -440,8 +483,9 @@
       const csvFileInput = document.getElementById('csvFileInput');
       const importResultMsg = document.getElementById('importResultMsg');
       const summaryCount = document.getElementById('summaryCount');
-      const summaryEncoding = document.getElementById('summaryEncoding');
+      const summaryEncodingBadge = document.getElementById('summaryEncodingBadge');
       const summaryUpdated = document.getElementById('summaryUpdated');
+      const previewTableBody = document.getElementById('previewTableBody');
       const restoreSampleBtn = document.getElementById('restoreSampleBtn');
       const clearDataBtn = document.getElementById('clearDataBtn');
 
@@ -455,37 +499,61 @@
       const confirmOkBtn = document.getElementById('confirmOkBtn');
 
       // ==========================================
-      // 3. ユーティリティ
+      // 3. ユーティリティ & ビープ音フィードバック
       // ==========================================
       let toastTimer = null;
       function showToast(message, type = 'info') {
         toastEl.textContent = message;
         toastEl.className = 'fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg border transition-all duration-200 pointer-events-none max-w-[90vw] text-center opacity-100 translate-y-0 ';
         if (type === 'success') {
-          toastEl.className += 'bg-emerald-900/95 text-emerald-200 border-emerald-500/60';
+          toastEl.className += 'bg-emerald-700 text-white border-emerald-500';
         } else if (type === 'error') {
-          toastEl.className += 'bg-rose-900/95 text-rose-200 border-rose-500/60';
+          toastEl.className += 'bg-rose-700 text-white border-rose-500';
         } else {
-          toastEl.className += 'bg-slate-800/95 text-cyan-200 border-cyan-500/50';
+          toastEl.className += 'bg-slate-800 text-white border-slate-600';
         }
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => {
           toastEl.classList.remove('opacity-100', 'translate-y-0');
           toastEl.classList.add('opacity-0', '-translate-y-2');
-        }, 2200);
+        }, 2100);
       }
 
-      // 半角・全角スペースをすべて除去し、大文字に正規化
+      // 読取一致時の短いビープ音（Web Audio API）
+      function playBeep(isSuccess = true) {
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = isSuccess ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(isSuccess ? 1046.5 : 300, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (isSuccess ? 0.12 : 0.16));
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + (isSuccess ? 0.13 : 0.17));
+        } catch (err) {
+          // 音声再生非対応/ミュート時は無視
+        }
+      }
+
+      // 半角・全角スペースをすべて除去し大文字化
       function normalizeKey(value) {
         if (value == null) return '';
         return String(value).replace(/[\s\u3000]+/g, '').toUpperCase();
       }
 
-      // インデックス再構築
       function indexRows(rows) {
+        allRows = Array.isArray(rows) ? rows : [];
         partsByB.clear();
         partsByC.clear();
-        for (const row of rows) {
+        for (const row of allRows) {
           const bNorm = normalizeKey(row.bKey);
           const cNorm = normalizeKey(row.cPart);
           if (bNorm) partsByB.set(bNorm, row);
@@ -493,11 +561,18 @@
         }
       }
 
-      // 現在時刻のフォーマット
       function formatNow() {
         const d = new Date();
         const pad = (n) => String(n).padStart(2, '0');
         return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
       }
 
       // ==========================================
@@ -562,11 +637,27 @@
         });
       }
 
-      function updateMetaUI() {
+      function updateMetaAndPreviewUI() {
         dbCountBadge.textContent = `${lastMeta.count}件`;
         summaryCount.textContent = `${lastMeta.count} 件`;
-        summaryEncoding.textContent = lastMeta.encoding || '-';
+        summaryEncodingBadge.textContent = lastMeta.encoding || '-';
         summaryUpdated.textContent = lastMeta.updatedAt || '-';
+
+        // 先頭5行のプレビューを描画
+        if (allRows.length === 0) {
+          previewTableBody.innerHTML = '<tr><td colspan="5" class="py-3 text-center text-slate-400">データがありません</td></tr>';
+          return;
+        }
+        const slice = allRows.slice(0, 5);
+        previewTableBody.innerHTML = slice.map((r) => `
+          <tr>
+            <td class="py-1.5 px-1.5 font-bold text-slate-900 whitespace-nowrap">${escapeHtml(r.bKey)}</td>
+            <td class="py-1.5 px-1.5 font-mono text-sky-800 whitespace-nowrap">${escapeHtml(r.cPart)}</td>
+            <td class="py-1.5 px-1.5 truncate max-w-[110px]">${escapeHtml(r.name)}</td>
+            <td class="py-1.5 px-1.5 whitespace-nowrap">${escapeHtml(r.nouba)}</td>
+            <td class="py-1.5 px-1.5 whitespace-nowrap">${escapeHtml(r.location)}</td>
+          </tr>
+        `).join('');
       }
 
       // ==========================================
@@ -577,8 +668,6 @@
         let row = [];
         let field = '';
         let inQuotes = false;
-
-        // BOM除去
         const cleanText = text.replace(/^\uFEFF/, '');
 
         for (let i = 0; i < cleanText.length; i++) {
@@ -624,30 +713,24 @@
       }
 
       async function decodeCSVBuffer(buffer) {
-        // まずUTF-8(fatal)で試行。失敗した場合はShift-JISにフォールバック
         try {
           const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
-          const text = utf8Decoder.decode(buffer);
-          return { text, encoding: 'UTF-8' };
+          return { text: utf8Decoder.decode(buffer), encoding: 'UTF-8' };
         } catch (err) {
           const sjisDecoder = new TextDecoder('shift-jis');
-          const text = sjisDecoder.decode(buffer);
-          return { text, encoding: 'Shift-JIS' };
+          return { text: sjisDecoder.decode(buffer), encoding: 'Shift-JIS' };
         }
       }
 
       function mapCSVRowsToObjects(rawRows) {
         const results = [];
-        // 1行目は見出しなのでスキップ（index 1以降）
         for (let i = 1; i < rawRows.length; i++) {
           const r = rawRows[i];
           if (!r || r.length < 3) continue;
-
           const bKey = (r[1] || '').trim();
           const cPart = (r[2] || '').trim();
           if (!bKey && !cPart) continue;
 
-          // F列(index 5)は無視
           results.push({
             bKey,
             cPart,
@@ -678,8 +761,7 @@
 
       function renderMatchResult(record, sourceLabel, fallbackCode) {
         if (record) {
-          // 一致時：入力欄にC列（部番）を大きく表示
-          inputDisplayBox.className = 'rounded-2xl bg-emerald-50 text-slate-900 px-3 py-1.5 border-2 border-emerald-500 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors';
+          inputDisplayBox.className = 'rounded-2xl bg-emerald-50 text-slate-900 px-3 py-1.5 border-2 border-emerald-500 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors flash-match';
           inputLabel.textContent = sourceLabel;
           matchBadge.textContent = '一致';
           matchBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white';
@@ -693,8 +775,10 @@
           fieldNaijiI.textContent = record.naijiI !== '' ? record.naijiI : '-';
           fieldNaijiJ.textContent = record.naijiJ !== '' ? record.naijiJ : '-';
           fieldNaijiK.textContent = record.naijiK !== '' ? record.naijiK : '-';
+
+          // 再発火用にクラスをリセット
+          setTimeout(() => inputDisplayBox.classList.remove('flash-match'), 460);
         } else {
-          // 不一致時
           inputDisplayBox.className = 'rounded-2xl bg-rose-50 text-slate-900 px-3 py-1.5 border-2 border-rose-400 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors';
           inputLabel.textContent = sourceLabel;
           matchBadge.textContent = '該当なし';
@@ -707,10 +791,10 @@
 
       function renderTypingState() {
         clearInfoFields();
-        inputDisplayBox.className = 'rounded-2xl bg-slate-50 text-slate-900 px-3 py-1.5 border-2 border-slate-300 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors';
-        inputLabel.textContent = '下6ケタ入力';
+        inputDisplayBox.className = 'rounded-2xl bg-white text-slate-900 px-3 py-1.5 border-2 border-sky-200 shadow-sm shrink-0 flex flex-col justify-center min-h-[54px] transition-colors';
+        inputLabel.textContent = '下6ケタ入力 / 部番';
         matchBadge.textContent = currentInput.length > 0 ? `${currentInput.length}/6` : '待機中';
-        matchBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600';
+        matchBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
 
         if (currentInput.length === 0) {
           inputValueText.innerHTML = '<span class="text-slate-400 font-semibold text-sm tracking-normal">下6ケタを入力 / スキャン</span>';
@@ -725,24 +809,33 @@
         const hit = partsByB.get(norm);
         if (hit) {
           renderMatchResult(hit, '6ケタ照合OK（部番）', code);
+          playBeep(true);
           showToast(`一致: ${hit.cPart}`, 'success');
         } else {
           renderMatchResult(null, '6ケタ照合結果', code);
+          playBeep(false);
           showToast('該当データがありません', 'error');
         }
       }
 
-      function lookupByBarcode(rawValue) {
+      function lookupByBarcode(rawValue, formatName = 'MANUAL') {
         const norm = normalizeKey(rawValue);
         if (!norm) return;
+
+        // 形式と読取値をステータスバーに表示
+        detectedFormatText.textContent = formatName || 'UNKNOWN';
+        detectedRawText.textContent = `${rawValue} (${norm})`;
+
         const hit = partsByC.get(norm);
         currentInput = '';
         if (hit) {
           renderMatchResult(hit, 'バーコード一致（部番）', rawValue);
+          playBeep(true);
           showToast(`読取一致: ${hit.cPart}`, 'success');
         } else {
           renderMatchResult(null, 'バーコード照合結果', rawValue);
-          showToast(`不一致: ${rawValue}`, 'error');
+          playBeep(false);
+          showToast(`不一致: ${norm}`, 'error');
         }
       }
 
@@ -770,7 +863,6 @@
 
           if (key) {
             if (currentInput.length >= 6) {
-              // 6桁入力済み・照合後の追加入力は新規入力として開始
               currentInput = key;
             } else {
               currentInput += key;
@@ -786,23 +878,101 @@
       });
 
       // ==========================================
-      // 8. カメラ・バーコードスキャン
+      // 8. カメラ・バーコードスキャン（BarcodeDetector + ZXing フォールバック）
       // ==========================================
+      function getZXingFormatName(formatEnum) {
+        if (!window.ZXing || !window.ZXing.BarcodeFormat) return String(formatEnum || '1D');
+        const map = {
+          [window.ZXing.BarcodeFormat.CODE_128]: 'CODE_128',
+          [window.ZXing.BarcodeFormat.CODE_39]: 'CODE_39',
+          [window.ZXing.BarcodeFormat.EAN_13]: 'EAN_13',
+          [window.ZXing.BarcodeFormat.EAN_8]: 'EAN_8',
+          [window.ZXing.BarcodeFormat.ITF]: 'ITF',
+          [window.ZXing.BarcodeFormat.CODABAR]: 'CODABAR',
+          [window.ZXing.BarcodeFormat.QR_CODE]: 'QR_CODE'
+        };
+        return map[formatEnum] || String(formatEnum);
+      }
+
+      function setCameraUIActive(active, engineLabel = 'スキャン中...') {
+        isCameraActive = active;
+        if (active) {
+          cameraPlaceholder.classList.add('hidden');
+          cameraVideo.classList.remove('hidden');
+          scanOverlay.classList.remove('hidden');
+          engineBadge.textContent = engineLabel;
+          cameraToggleBtn.textContent = 'カメラ停止';
+          cameraToggleBtn.className = 'px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-extrabold shadow-md transition touch-manipulation';
+        } else {
+          cameraVideo.classList.add('hidden');
+          scanOverlay.classList.add('hidden');
+          cameraPlaceholder.classList.remove('hidden');
+          cameraToggleBtn.textContent = 'カメラ開始';
+          cameraToggleBtn.className = 'px-3.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:bg-cyan-600 text-slate-950 text-xs font-extrabold shadow-md transition touch-manipulation';
+        }
+      }
+
+      function handleDecoded(rawValue, formatName) {
+        const now = Date.now();
+        if (rawValue && (rawValue !== lastScannedCode || now - lastScannedTime > 1500)) {
+          lastScannedCode = rawValue;
+          lastScannedTime = now;
+          lookupByBarcode(rawValue, formatName);
+        }
+      }
+
       async function stopCamera() {
         if (scanIntervalId) {
           clearInterval(scanIntervalId);
           scanIntervalId = null;
+        }
+        if (zxingReader) {
+          try {
+            zxingReader.reset();
+          } catch (e) {}
+          zxingReader = null;
         }
         if (mediaStream) {
           mediaStream.getTracks().forEach((track) => track.stop());
           mediaStream = null;
         }
         cameraVideo.srcObject = null;
-        cameraVideo.classList.add('hidden');
-        scanOverlay.classList.add('hidden');
-        cameraPlaceholder.classList.remove('hidden');
-        cameraToggleBtn.textContent = 'カメラ開始';
-        cameraToggleBtn.className = 'px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:bg-cyan-600 text-slate-950 text-xs font-bold shadow-md transition';
+        setCameraUIActive(false);
+      }
+
+      async function startCameraWithZXing() {
+        if (!window.ZXing || !window.ZXing.BrowserMultiFormatReader) {
+          cameraStatusText.textContent = 'ZXingライブラリがまだ読み込まれていません。オンライン状態で再読み込みしてください。';
+          showToast('ZXing未読込です', 'error');
+          return false;
+        }
+
+        const hints = new Map();
+        const formats = [
+          window.ZXing.BarcodeFormat.CODE_128,
+          window.ZXing.BarcodeFormat.CODE_39,
+          window.ZXing.BarcodeFormat.EAN_13,
+          window.ZXing.BarcodeFormat.EAN_8,
+          window.ZXing.BarcodeFormat.ITF,
+          window.ZXing.BarcodeFormat.CODABAR
+        ];
+        hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, formats);
+
+        zxingReader = new window.ZXing.BrowserMultiFormatReader(hints, 250);
+        const constraints = {
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        };
+
+        setCameraUIActive(true, 'ZXing 連続読取中');
+        await zxingReader.decodeFromConstraints(constraints, cameraVideo, (result, err) => {
+          if (result) {
+            const text = result.getText ? result.getText() : '';
+            const fmt = result.getBarcodeFormat ? getZXingFormatName(result.getBarcodeFormat()) : '1D';
+            handleDecoded(text, fmt);
+          }
+        });
+        return true;
       }
 
       async function startCamera() {
@@ -812,67 +982,60 @@
           return;
         }
 
-        // BarcodeDetector の確認（iOS Safariでは未対応バージョンあり）
-        const hasBarcodeDetector = 'BarcodeDetector' in window;
-        if (hasBarcodeDetector) {
-          try {
-            barcodeDetector = new BarcodeDetector({
-              formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'itf', 'qr_code', 'data_matrix']
-            });
-          } catch (e) {
-            barcodeDetector = new BarcodeDetector();
-          }
-        } else {
-          barcodeDetector = null;
+        // iOSのAudioContextロック解除
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
         }
 
+        const hasBarcodeDetector = 'BarcodeDetector' in window;
         try {
-          mediaStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'environment' },
-            audio: false
-          });
-          cameraVideo.srcObject = mediaStream;
-          await cameraVideo.play();
-
-          cameraPlaceholder.classList.add('hidden');
-          cameraVideo.classList.remove('hidden');
-          scanOverlay.classList.remove('hidden');
-          cameraToggleBtn.textContent = 'カメラ停止';
-          cameraToggleBtn.className = 'px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white text-xs font-bold shadow-md transition';
-
-          if (!hasBarcodeDetector) {
-            showToast('このブラウザはBarcodeDetector非対応です（テスト読込可）', 'info');
-            return;
-          }
-
-          // 連続スキャンループ
-          scanIntervalId = setInterval(async () => {
-            if (!barcodeDetector || cameraVideo.readyState < 2) return;
+          if (hasBarcodeDetector) {
             try {
-              const codes = await barcodeDetector.detect(cameraVideo);
-              if (codes && codes.length > 0) {
-                const rawValue = codes[0].rawValue || '';
-                const now = Date.now();
-                // 同一コードの短時間連続反応を防止
-                if (rawValue && (rawValue !== lastScannedCode || now - lastScannedTime > 1500)) {
-                  lastScannedCode = rawValue;
-                  lastScannedTime = now;
-                  lookupByBarcode(rawValue);
-                }
-              }
-            } catch (err) {
-              // フレーム単位の一時エラーは無視
+              barcodeDetector = new BarcodeDetector({
+                formats: ['code_128', 'code_39', 'ean_13', 'ean_8', 'itf', 'codabar']
+              });
+            } catch (e) {
+              barcodeDetector = new BarcodeDetector();
             }
-          }, 250);
+
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' } },
+              audio: false
+            });
+            cameraVideo.srcObject = mediaStream;
+            await cameraVideo.play();
+            setCameraUIActive(true, '標準API 連続読取中');
+
+            scanIntervalId = setInterval(async () => {
+              if (!barcodeDetector || cameraVideo.readyState < 2) return;
+              try {
+                const codes = await barcodeDetector.detect(cameraVideo);
+                if (codes && codes.length > 0) {
+                  const rawValue = codes[0].rawValue || '';
+                  const fmt = (codes[0].format || 'UNKNOWN').toUpperCase();
+                  handleDecoded(rawValue, fmt);
+                }
+              } catch (err) {
+                // フレーム単位エラーは無視
+              }
+            }, 220);
+          } else {
+            // iPhone Safari向け自動フォールバック
+            await startCameraWithZXing();
+          }
         } catch (err) {
-          cameraStatusText.textContent = 'カメラの起動が許可されていません。端末の設定を確認してください。';
+          cameraStatusText.textContent = 'カメラの起動が許可されていないか、利用できません。設定を確認してください。';
           showToast('カメラを起動できませんでした', 'error');
           await stopCamera();
         }
       }
 
       cameraToggleBtn.addEventListener('click', () => {
-        if (mediaStream) {
+        if (isCameraActive) {
           stopCamera();
         } else {
           startCamera();
@@ -895,7 +1058,7 @@
       testApplyBtn.addEventListener('click', () => {
         const val = testBarcodeInput.value.trim();
         testModal.classList.add('hidden');
-        if (val) lookupByBarcode(val);
+        if (val) lookupByBarcode(val, 'TEST_INPUT');
       });
 
       document.querySelectorAll('.sample-chip').forEach((chip) => {
@@ -918,8 +1081,8 @@
         } else {
           settingsView.classList.add('hidden');
           scannerView.classList.remove('hidden');
-          toggleViewLabel.textContent = 'CSV管理';
-          toggleViewBtn.setAttribute('aria-label', '設定画面を開く');
+          toggleViewLabel.textContent = '設定/CSV';
+          toggleViewBtn.setAttribute('aria-label', '設定とCSV管理画面を開く');
         }
       });
 
@@ -931,7 +1094,7 @@
         if (!file) return;
 
         importResultMsg.classList.remove('hidden');
-        importResultMsg.className = 'mt-2.5 text-xs text-cyan-300 font-semibold';
+        importResultMsg.className = 'mt-2.5 text-xs text-sky-700 font-bold';
         importResultMsg.textContent = '読み込み中...';
 
         try {
@@ -951,13 +1114,13 @@
             encoding
           };
           await saveDataset(parsedObjects, lastMeta);
-          updateMetaUI();
+          updateMetaAndPreviewUI();
 
-          importResultMsg.className = 'mt-2.5 text-xs text-emerald-300 font-bold';
+          importResultMsg.className = 'mt-2.5 text-xs text-emerald-700 font-bold';
           importResultMsg.textContent = `取り込み完了: ${parsedObjects.length}件（${encoding}で読み込み）`;
           showToast(`${parsedObjects.length}件を保存しました`, 'success');
         } catch (err) {
-          importResultMsg.className = 'mt-2.5 text-xs text-rose-300 font-bold';
+          importResultMsg.className = 'mt-2.5 text-xs text-rose-700 font-bold';
           importResultMsg.textContent = `読み込みエラー: ${err.message}`;
           showToast('CSVの読み込みに失敗しました', 'error');
         } finally {
@@ -973,7 +1136,7 @@
           encoding: 'サンプル'
         };
         await saveDataset(SAMPLE_ROWS, lastMeta);
-        updateMetaUI();
+        updateMetaAndPreviewUI();
         importResultMsg.classList.add('hidden');
         showToast('サンプルデータを読み込みました', 'info');
       });
@@ -991,7 +1154,7 @@
         await clearDatasetDB();
         indexRows([]);
         lastMeta = { count: 0, updatedAt: '-', encoding: '-' };
-        updateMetaUI();
+        updateMetaAndPreviewUI();
         currentInput = '';
         renderTypingState();
         importResultMsg.classList.add('hidden');
@@ -1008,7 +1171,6 @@
             indexRows(rows);
             lastMeta = meta || { count: rows.length, updatedAt: '-', encoding: '保存済' };
           } else {
-            // 初回起動時はサンプルデータを投入
             indexRows(SAMPLE_ROWS);
             lastMeta = {
               count: SAMPLE_ROWS.length,
@@ -1021,7 +1183,7 @@
           indexRows(SAMPLE_ROWS);
           lastMeta = { count: SAMPLE_ROWS.length, updatedAt: '-', encoding: 'サンプル' };
         }
-        updateMetaUI();
+        updateMetaAndPreviewUI();
         renderTypingState();
       }
 
